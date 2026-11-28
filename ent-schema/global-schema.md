@@ -2,8 +2,8 @@
 url: https://ent.dev/docs/ent-schema/global-schema
 title: "Global Schema"
 description: ""
-access_date: 2026-08-03T19:45:08.019Z
-current_date: 2026-08-03T19:45:08.019Z
+access_date: 2026-11-28T05:28:44.192Z
+current_date: 2026-11-28T05:28:44.192Z
 ---
 
 `global_schema` lets you describe reusable fields, structs, enums, and even edge behavior once and then opt into them from any schema. Use it when multiple Ents share the exact same JSON payload, enum values, or edge lifecycle rules so you only need to maintain a single definition.
@@ -159,6 +159,16 @@ Each entry supports the following options:
 - `dropCascade`: whether downgrade should use `CASCADE` when dropping the extension.
 
 Use `provisionedBy: "external"` for hosted Postgres setups where `CREATE EXTENSION` is not allowed but the extension is already present. Ent will not try to install or move it, and `auto_schema` will fail if the required extension, version, or install schema is missing.
+
+### Standalone SQL snapshots
+
+`schema.sql` and `auto_schema --all_sql` target a fresh application schema, optionally with matching extensions already installed. They include Ent-managed extensions even when those extensions are enabled in the comparison database. Snapshot generation pins each managed extension's requested version, or the comparison server's default version when none is declared, and orders declared prerequisites using PostgreSQL metadata.
+
+Install each managed extension's package on the PostgreSQL instance hosting the comparison database. Missing package/version metadata, ambiguous extension names, and installation paths whose prerequisites cannot be verified stop generation. The comparison database does not need to enable the managed extensions unless their initial rows are needed for seed reconciliation.
+
+Unlike normal migrations, generated snapshot setup does not upgrade, downgrade, or move preinstalled extensions. A version or declared `installSchema` mismatch fails during replay. Provision external extensions and custom schemas before replay, and use the same `search_path` as generation. Overriding extension-supplied seed rows requires a comparison baseline with the matching version, schema, and initial data.
+
+Snapshots append retained custom SQL after generated operations; they do not reconstruct historical backfill or installation order. Use `auto_schema --progressive_sql` when that order is required and validate replay on a disposable database. See the [snapshot contract and exclusions](https://github.com/lolopinto/ent/blob/main/python/auto_schema/README.MD#replaying-postgresql-extension-snapshots) for replay requirements, format upgrades, and CLI output behavior.
 
 ## Putting it all together
 

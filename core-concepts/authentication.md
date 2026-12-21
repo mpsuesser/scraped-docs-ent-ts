@@ -2,13 +2,11 @@
 url: https://ent.dev/docs/core-concepts/authentication
 title: "Authentication"
 description: ""
-access_date: 2026-08-03T19:45:08.019Z
-current_date: 2026-08-03T19:45:08.019Z
+access_date: 2026-12-21T07:36:41.683Z
+current_date: 2026-12-21T07:36:41.683Z
 ---
 
-Authentication is a very complicated topic and we're not going to dive too deep into all that it entails here.
-
-Assuming you've chosen an authentication system and want to figure out how to integrate your authed user into this system, here's how you do it.
+Ent uses the viewer on the request context to evaluate privacy rules.
 
 ## AuthHandler
 
@@ -24,7 +22,7 @@ AuthHandler takes a [`RequestContext`](context.md#requestcontext) and returns a 
 ## registerAuthHandler
 
 ```ts
-export declare function registerAuthHandler(name: string, auth: Auth): Promise<void>;
+export declare function registerAuthHandler(name: string, auth: AuthHandler): Promise<void>;
 ```
 
 Each `AuthHandler` should be registered via `registerAuthHandler`. You can register as many as you need as long as they have a unique name.
@@ -33,14 +31,16 @@ Note that `registerAuthHandler` should be called at the root of your application
 
 ## passport-integration
 
-There's a sample package [ent-passport](https://github.com/lolopinto/ent/tree/main/ts/packages/ent-passport) which uses [passport](http://www.passportjs.org/) as a proof of concept to show how this might work.
+The optional [ent-passport package](https://github.com/lolopinto/ent/tree/main/ts/packages/ent-passport) supports both bearer tokens and cookie sessions. Its [integration tests](https://github.com/lolopinto/ent/blob/main/ts/packages/ent-passport/src/passport.test.ts) show complete examples of both flows, including a second authenticated request.
+
+Choose the handler for your login flow. The snippets assume that the app has loaded and validated independent `jwtSecret` and `sessionSecret` values from its runtime configuration.
 
 ```ts
 // JWT. authenticate via Bearer token
 registerAuthHandler(
-  "viewer",
+  "jwtViewer",
   PassportStrategyHandler.jwtHandler({
-    secretOrKey: "secret",
+    secretOrKey: jwtSecret,
     authOptions: {
       session: false,
     },
@@ -51,14 +51,16 @@ registerAuthHandler(
 // session based
 app.use(
   session({
-    secret: "ss",
+    secret: sessionSecret,
+    saveUninitialized: false,
+    resave: false,
   }),
 );
 app.use(passport.initialize());
 // session and PassportAuthHandler for non-JWT flows
 app.use(passport.session());
 // authenticate via session
-registerAuthHandler("viewer", new PassportAuthHandler());
+registerAuthHandler("sessionViewer", new PassportAuthHandler());
 ```
 
 And the `Viewer` is authenticated in an endpoint with that same package via
@@ -89,7 +91,7 @@ const [viewer, token] = await useAndVerifyAuthJWT(
     return data?.id;
   },
   {
-    secretOrKey: "secret",
+    secretOrKey: jwtSecret,
     signInOptions: {
       algorithm: "HS256",
       audience: "https://foo.com/website",
@@ -163,7 +165,7 @@ export class OurContext {
     response: ServerResponse,
   ): Promise<OurContext> {
     const handler = PassportStrategyHandler.jwtHandler({
-      secretOrKey: "secret",
+      secretOrKey: jwtSecret,
       loaderOptions: User.loaderOptions(),
     });
     const ctx = new OurContext(request, response);
@@ -179,6 +181,7 @@ export class OurContext {
 ### Non-passport createFromRequest
 
 ```ts
+import { IDViewer } from "@snowtop/ent";
 import { User } from "src/ent";
 import { getUserIDFromRequest } from "src/auth/get_user_id_from_request";
 
@@ -190,8 +193,11 @@ export class OurContext {
     const ctx = new OurContext(request, response);
     const userID = await getUserIDFromRequest(request);
     if (userID) {
-      const viewer = await User.loadX(userID);
-      ctx.authViewer(viewer);
+      const viewer = new IDViewer(userID, { context: ctx });
+      const ent = await User.load(viewer, userID);
+      if (ent) {
+        await ctx.authViewer(new IDViewer(userID, { context: ctx, ent }));
+      }
     }
     return ctx;
   }
